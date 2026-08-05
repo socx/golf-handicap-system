@@ -21,10 +21,31 @@ DB_PORT="${DB_PORT:-5432}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/ghs/postgres}"
 BACKUP_RETENTION_HOURLY="${BACKUP_RETENTION_HOURLY:-48}"
 BACKUP_RETENTION_DAILY="${BACKUP_RETENTION_DAILY:-30}"
+BACKUP_FILE_PATH=""
 
-# Determine backup type from argument
-BACKUP_TYPE="${1:-daily}"  # hourly | daily
-BACKUP_MODE="${2:-standard}"  # standard | full
+# Determine backup type from arguments
+BACKUP_TYPE="daily"  # hourly | daily
+BACKUP_MODE="standard"  # standard | full
+
+for arg in "$@"; do
+  case "${arg}" in
+    hourly|--hourly)
+      BACKUP_TYPE="hourly"
+      ;;
+    daily|--daily)
+      BACKUP_TYPE="daily"
+      ;;
+    full|--full)
+      BACKUP_MODE="full"
+      ;;
+    *)
+      echo "Unknown argument: ${arg}" >&2
+      echo "Usage: $0 [hourly|daily|--hourly|--daily] [full|--full]" >&2
+      exit 1
+      ;;
+  esac
+done
+
 TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
 
 # Create subdirectories for organized retention
@@ -51,6 +72,19 @@ log_json() {
   
   # Also emit to stdout for systemd/journald capture
   echo "${json_log}"
+}
+
+load_db_password() {
+  if [[ -n "${PGPASSWORD:-}" || -z "${DATABASE_URL:-}" ]]; then
+    return 0
+  fi
+
+  local db_url_without_scheme="${DATABASE_URL#*://}"
+  local db_credentials="${db_url_without_scheme%%@*}"
+
+  if [[ "${db_credentials}" == *:* ]]; then
+    export PGPASSWORD="${db_credentials#*:}"
+  fi
 }
 
 # Database connectivity check
@@ -93,9 +127,8 @@ perform_backup() {
   
   log "INFO" "Backup completed: ${backup_file} (size=${size}, duration=${duration}s)"
   log_json "SUCCESS" "Backup completed successfully" "${BACKUP_TYPE}" "${size}" "${duration}"
-  
-  # Output backup file path for downstream processing
-  echo "${backup_file}"
+
+  BACKUP_FILE_PATH="${backup_file}"
 }
 
 # Clean old backups based on retention policy
@@ -137,13 +170,15 @@ verify_backup() {
 main() {
   log "INFO" "=== PostgreSQL Backup Script Started ==="
   log "INFO" "Type=${BACKUP_TYPE}, Mode=${BACKUP_MODE}, DB=${DB_NAME}, Host=${DB_HOST}:${DB_PORT}"
+
+  load_db_password
   
   check_db_connectivity
   
-  local backup_file=$(perform_backup)
+  perform_backup
   
-  if [[ -f "${backup_file}" ]]; then
-    if verify_backup "${backup_file}"; then
+  if [[ -f "${BACKUP_FILE_PATH}" ]]; then
+    if verify_backup "${BACKUP_FILE_PATH}"; then
       log "INFO" "Backup validated successfully"
     else
       log "WARN" "Backup validation warning, but backup file exists"

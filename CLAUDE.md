@@ -1,5 +1,11 @@
 # Project Name: Node/Express + React App
 
+## Project context
+This workspace is for the development of a golf handicap management system
+
+## Core Workflow Rules
+ - **Always present a written plan and wait for approval before beginning any multi-step task**
+
 ## Architecture
 - Monorepo containing a Node/Express backend and a React frontend.
 - Frontend Root: `./frontend`
@@ -21,6 +27,8 @@
 - Imports: Use ES6 `import/export` on both frontend and backend.
 - Node: Express routing must separate controllers from routes. Always use asynchronous error handling wrappers.
 - React: Tailwind CSS for styles, functional components with hooks, native fetch/Axios for API requests.
+
+
 
 ## GitHub Workflow Instructions
 - Always run local checks including: `npm run test`,  (`npm test`), `npm run lint`, `npm run type-check` before proposing a push or issue closure.
