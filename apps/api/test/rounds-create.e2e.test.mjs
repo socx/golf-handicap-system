@@ -58,6 +58,19 @@ async function requestJson(path, { method = 'GET', token, body } = {}) {
   return { status: response.status, json };
 }
 
+async function requestText(path, { method = 'GET', token } = {}) {
+  const headers = {};
+  if (token) headers.authorization = `Bearer ${token}`;
+
+  const response = await fetch(`${BASE_URL}${path}`, {
+    method,
+    headers,
+  });
+
+  const text = await response.text();
+  return { status: response.status, text, headers: response.headers };
+}
+
 function buildNineHoles() {
   return Array.from({ length: 9 }, (_, idx) => ({
     holeNumber: idx + 1,
@@ -723,6 +736,67 @@ test('GET /api/rounds/:id returns round aggregates and hole scores', async () =>
     assert.equal(getResponse.json.holeScores.length, 9);
     assert.equal(getResponse.json.holeScores[0].holeNumber, 1);
     assert.equal(getResponse.json.holeScores[8].holeNumber, 9);
+  } finally {
+    if (playerId) {
+      await dbPool.query('DELETE FROM rounds WHERE player_id = $1', [playerId]);
+    }
+    if (courseId) {
+      await dbPool.query('DELETE FROM courses WHERE id = $1', [courseId]);
+    }
+    if (playerId) {
+      await dbPool.query('DELETE FROM players WHERE id = $1', [playerId]);
+    }
+  }
+});
+
+test('GET /api/rounds/:id/export returns CSV with round and hole details', async () => {
+  const token = buildAdminToken();
+  const suffix = Date.now();
+
+  let playerId = null;
+  let courseId = null;
+  let createdRoundId = null;
+
+  try {
+    const player = await createPlayer(token, `${suffix}-export`);
+    playerId = player.id;
+
+    const course = await createCourse(token, `${suffix}-export`);
+    courseId = course.id;
+
+    const config = await createTeeConfigWithHoles(token, courseId, buildNineHolesUniform());
+    const holeScores = buildNineHoleScores();
+
+    const createResponse = await requestJson('/api/rounds', {
+      method: 'POST',
+      token,
+      body: {
+        playerId: player.id,
+        teeConfigurationId: config.id,
+        playedAt: '2026-07-20T09:00:00.000Z',
+        playingHandicap: 11.2,
+        holeScores,
+      },
+    });
+
+    assert.equal(createResponse.status, 201, JSON.stringify(createResponse.json));
+    createdRoundId = createResponse.json.round.id;
+
+    const exportResponse = await requestText(`/api/rounds/${createdRoundId}/export`, {
+      method: 'GET',
+      token,
+    });
+
+    assert.equal(exportResponse.status, 200, exportResponse.text);
+    assert.equal((exportResponse.headers.get('content-type') || '').startsWith('text/csv'), true);
+
+    const disposition = exportResponse.headers.get('content-disposition') || '';
+    assert.equal(disposition.includes(`attachment; filename="round-details-${createdRoundId}.csv"`), true);
+
+    assert.equal(exportResponse.text.includes('round_id,player_id,player_first_name,player_last_name,course_id,course_name,tee_configuration_id,tee_configuration_name,tee_colour,hole_count,course_rating,slope_rating,played_at,status,rejection_reason,playing_handicap,gross_score,adjusted_gross_score,score_differential,pcc,total_putts,total_gir,total_fairways_hit,total_penalties,is_tournament,is_9_hole,hole_number,strokes,putts,gir,fairway_hit,in_sand,penalties,net_double_bogey_adjusted'), true);
+    assert.equal(exportResponse.text.includes(createdRoundId), true);
+    assert.equal(exportResponse.text.includes('Members'), true);
+    assert.equal(exportResponse.text.includes(',1,4,2,'), true);
   } finally {
     if (playerId) {
       await dbPool.query('DELETE FROM rounds WHERE player_id = $1', [playerId]);

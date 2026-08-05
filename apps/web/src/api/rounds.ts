@@ -30,6 +30,26 @@ export interface RoundsListFilters {
 }
 import { api } from './client';
 
+function parseDownloadFilename(contentDisposition: string | undefined, fallback: string): string {
+  if (!contentDisposition) return fallback;
+
+  const utf8Match = contentDisposition.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1]);
+    } catch {
+      return utf8Match[1];
+    }
+  }
+
+  const asciiMatch = contentDisposition.match(/filename="?([^";]+)"?/i);
+  if (asciiMatch?.[1]) {
+    return asciiMatch[1];
+  }
+
+  return fallback;
+}
+
 export interface HoleScoreInput {
   holeNumber: number;
   strokes: number;
@@ -185,5 +205,14 @@ export const roundsApi = {
   importCsv: async (csvText: string, dryRun: boolean): Promise<RoundImportApiResponse> => {
     const response = await api.post<RoundImportApiResponse>('/rounds/import', { csvText, dryRun });
     return response.data;
+  },
+  downloadRoundDetailsCsv: async (roundId: string) => {
+    const response = await api.get<Blob>(`/rounds/${roundId}/export`, { responseType: 'blob' });
+    const fallback = `round-details-${roundId}.csv`;
+    const filename = parseDownloadFilename(response.headers['content-disposition'], fallback);
+    return {
+      blob: response.data,
+      filename,
+    };
   },
 };

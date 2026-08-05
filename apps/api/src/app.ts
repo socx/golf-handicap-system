@@ -32,7 +32,7 @@ import { handleGetSystemHealth } from './routes/admin/systemHealth';
 import { handleGetImportJob, handleListImportJobs } from './routes/admin/importJobs';
 import { handleCreatePlayer, handleDeletePlayer, handleExportPlayers, handleGetPlayer, handleImportPlayers, handleLinkPlayerUser, handleListPlayers, handleUpdatePlayer } from './routes/players';
 import { handleCreateCourse, handleListCourses, handleGetCourse, handleExportCourseConfiguration, handleUpdateCourse, handleDeleteCourse, handleCreateTeeConfiguration, handleUpdateTeeConfiguration, handleDeleteTeeConfiguration } from './routes/courses';
-import { handleCreateRound, handleDeleteRound, handleGetRound, handleListRounds, handleApproveRound, handleRejectRound, handleUpdateRound, handleImportRounds } from './routes/rounds';
+import { handleCreateRound, handleDeleteRound, handleGetRound, handleExportRoundDetails, handleListRounds, handleApproveRound, handleRejectRound, handleUpdateRound, handleImportRounds } from './routes/rounds';
 import { handleCalculateHandicap, handleGetHandicapEligibility, handleGetHandicapHistory, handleCreateHandicapOverride, handleListHandicapOverrides } from './routes/handicap';
 import { handleGetDashboardSummary } from './routes/dashboard';
 import { handleGetMaintenanceStatus } from './routes/maintenance';
@@ -110,6 +110,12 @@ function parseCourseConfigRoute(path: string): { courseId: string; isConfig?: bo
 
 function parseRoundRoute(path: string): { roundId: string } | null {
   const match = path.match(/^\/(?:api\/)?rounds\/([0-9a-fA-F-]+)$/);
+  if (!match) return null;
+  return { roundId: String(match[1] || '') };
+}
+
+function parseRoundExportRoute(path: string): { roundId: string } | null {
+  const match = path.match(/^\/(?:api\/)?rounds\/([0-9a-fA-F-]+)\/export$/);
   if (!match) return null;
   return { roundId: String(match[1] || '') };
 }
@@ -485,6 +491,12 @@ export async function dispatchRequest(req: http.IncomingMessage, res: http.Serve
 
     if (method === 'POST' && (pathname === '/api/rounds/import' || pathname === '/rounds/import')) {
       await handleImportRounds(req, res);
+      return;
+    }
+
+    const roundExportRoute = parseRoundExportRoute(pathname);
+    if (roundExportRoute && method === 'GET') {
+      await handleExportRoundDetails(req, res, roundExportRoute.roundId);
       return;
     }
 
