@@ -6,7 +6,7 @@ import { useAuth } from '../hooks/useAuth';
 import { showErrorToast, showSuccessToast } from '../lib/toast';
 import { Button } from '../components/ui/Button';
 import { Icon } from '../components/ui/Icon';
-import { Flag, ArrowLeft, Pencil, Plus, Trash2, Copy } from '../components/ui/icons';
+import { Flag, ArrowLeft, Pencil, Plus, Trash2, Copy, Download } from '../components/ui/icons';
 import { SkeletonCard, SkeletonForm, SkeletonList, SkeletonTable } from '../components/ui/Skeleton';
 
 export const CourseDetailPage: React.FC = () => {
@@ -16,6 +16,7 @@ export const CourseDetailPage: React.FC = () => {
   const [course, setCourse] = useState<Course | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [deletingConfigId, setDeletingConfigId] = useState<string | null>(null);
+  const [isDownloadingCsv, setIsDownloadingCsv] = useState(false);
 
   useEffect(() => {
     if (!courseId) return;
@@ -68,6 +69,29 @@ export const CourseDetailPage: React.FC = () => {
       showErrorToast('Delete failed', message);
     } finally {
       setDeletingConfigId(null);
+    }
+  };
+
+  const handleDownloadCourseConfigCsv = async () => {
+    if (!course) return;
+
+    try {
+      setIsDownloadingCsv(true);
+      const { blob, filename } = await coursesApi.downloadConfigurationCsv(course.id);
+      const downloadUrl = window.URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = downloadUrl;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.URL.revokeObjectURL(downloadUrl);
+    } catch (err) {
+      const message = handleApiError(err);
+      setError(message);
+      showErrorToast('Download failed', message);
+    } finally {
+      setIsDownloadingCsv(false);
     }
   };
 
@@ -158,6 +182,15 @@ export const CourseDetailPage: React.FC = () => {
           </p>
         </div>
         <div className="flex gap-2">
+          <Button
+            variant="secondary"
+            onClick={() => void handleDownloadCourseConfigCsv()}
+            disabled={isDownloadingCsv}
+            title="Download course configuration CSV"
+            aria-label="Download course configuration CSV"
+          >
+            <Icon icon={Download} size="sm" />
+          </Button>
           <Button
             variant="secondary"
             onClick={() => navigate(`/courses/${course.id}/edit`)}

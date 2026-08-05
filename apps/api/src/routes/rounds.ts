@@ -91,6 +91,21 @@ interface TeeConfigurationMetadataRow {
   slope_rating: number | null;
 }
 
+interface RoundHoleScoreRow {
+  id: string;
+  round_id: string;
+  hole_number: number;
+  strokes: number;
+  putts: number | null;
+  gir: boolean;
+  fairway_hit: boolean | null;
+  in_sand: boolean;
+  penalties: number;
+  net_double_bogey_adjusted: number;
+  created_at: string;
+  updated_at: string;
+}
+
 interface RoundListRow extends RoundDetailRow {
   course_id: string | null;
   course_name: string | null;
@@ -184,6 +199,177 @@ function parseRoundListFilters(requestUrl: URL): RoundListFilters {
     from: (requestUrl.searchParams.get('from') || '').trim(),
     to: (requestUrl.searchParams.get('to') || '').trim(),
   };
+}
+
+function escapeCsvCell(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  const raw = String(value);
+  if (/[",\n\r]/.test(raw)) {
+    return `"${raw.replace(/"/g, '""')}"`;
+  }
+  return raw;
+}
+
+function formatCsvBoolean(value: boolean | null): string {
+  if (value === null) return '';
+  return value ? 'true' : 'false';
+}
+
+function mapRoundHoleScoreRow(row: RoundHoleScoreRow): {
+  id: string;
+  roundId: string;
+  holeNumber: number;
+  strokes: number;
+  putts: number | null;
+  gir: boolean;
+  fairwayHit: boolean | null;
+  inSand: boolean;
+  penalties: number;
+  netDoubleBogeyAdjusted: number;
+  createdAt: string;
+  updatedAt: string;
+} {
+  return {
+    id: String(row.id),
+    roundId: String(row.round_id),
+    holeNumber: Number(row.hole_number),
+    strokes: Number(row.strokes),
+    putts: row.putts === null ? null : Number(row.putts),
+    gir: Boolean(row.gir),
+    fairwayHit: row.fairway_hit === null ? null : Boolean(row.fairway_hit),
+    inSand: Boolean(row.in_sand),
+    penalties: Number(row.penalties),
+    netDoubleBogeyAdjusted: Number(row.net_double_bogey_adjusted),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  };
+}
+
+function buildRoundDetailsCsv(round: RoundDetailRow, teeConfiguration: TeeConfigurationMetadataRow, holes: RoundHoleScoreRow[]): string {
+  const columns = [
+    'round_id',
+    'player_id',
+    'player_first_name',
+    'player_last_name',
+    'course_id',
+    'course_name',
+    'tee_configuration_id',
+    'tee_configuration_name',
+    'tee_colour',
+    'hole_count',
+    'course_rating',
+    'slope_rating',
+    'played_at',
+    'status',
+    'rejection_reason',
+    'playing_handicap',
+    'gross_score',
+    'adjusted_gross_score',
+    'score_differential',
+    'pcc',
+    'total_putts',
+    'total_gir',
+    'total_fairways_hit',
+    'total_penalties',
+    'is_tournament',
+    'is_9_hole',
+    'hole_number',
+    'strokes',
+    'putts',
+    'gir',
+    'fairway_hit',
+    'in_sand',
+    'penalties',
+    'net_double_bogey_adjusted',
+  ];
+
+  const lines = [columns.join(',')];
+
+  if (holes.length === 0) {
+    lines.push(
+      [
+        round.id,
+        round.player_id,
+        round.player_first_name,
+        round.player_last_name,
+        teeConfiguration.course_id,
+        teeConfiguration.course_name,
+        teeConfiguration.id,
+        teeConfiguration.name,
+        teeConfiguration.tee_colour,
+        teeConfiguration.hole_count,
+        teeConfiguration.course_rating,
+        teeConfiguration.slope_rating,
+        round.played_at,
+        round.status,
+        round.rejection_reason,
+        round.playing_handicap,
+        round.gross_score,
+        round.adjusted_gross_score,
+        round.score_differential,
+        round.pcc,
+        round.total_putts,
+        round.total_gir,
+        round.total_fairways_hit,
+        round.total_penalties,
+        formatCsvBoolean(round.is_tournament),
+        formatCsvBoolean(round.is_9_hole),
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+      ].map(escapeCsvCell).join(','),
+    );
+
+    return `${lines.join('\n')}\n`;
+  }
+
+  for (const hole of holes) {
+    lines.push(
+      [
+        round.id,
+        round.player_id,
+        round.player_first_name,
+        round.player_last_name,
+        teeConfiguration.course_id,
+        teeConfiguration.course_name,
+        teeConfiguration.id,
+        teeConfiguration.name,
+        teeConfiguration.tee_colour,
+        teeConfiguration.hole_count,
+        teeConfiguration.course_rating,
+        teeConfiguration.slope_rating,
+        round.played_at,
+        round.status,
+        round.rejection_reason,
+        round.playing_handicap,
+        round.gross_score,
+        round.adjusted_gross_score,
+        round.score_differential,
+        round.pcc,
+        round.total_putts,
+        round.total_gir,
+        round.total_fairways_hit,
+        round.total_penalties,
+        formatCsvBoolean(round.is_tournament),
+        formatCsvBoolean(round.is_9_hole),
+        hole.hole_number,
+        hole.strokes,
+        hole.putts,
+        formatCsvBoolean(hole.gir),
+        formatCsvBoolean(hole.fairway_hit),
+        formatCsvBoolean(hole.in_sand),
+        hole.penalties,
+        hole.net_double_bogey_adjusted,
+      ].map(escapeCsvCell).join(','),
+    );
+  }
+
+  return `${lines.join('\n')}\n`;
 }
 
 function parseDateFilter(value: string, boundary: 'start' | 'end'): string | null {
@@ -1410,20 +1596,7 @@ export async function handleGetRound(req: http.IncomingMessage, res: http.Server
     [roundId],
   );
 
-  const holeScores = holeScoresResult.rows.map((row) => ({
-    id: String(row.id),
-    roundId: String(row.round_id),
-    holeNumber: Number(row.hole_number),
-    strokes: Number(row.strokes),
-    putts: row.putts === null ? null : Number(row.putts),
-    gir: Boolean(row.gir),
-    fairwayHit: row.fairway_hit === null ? null : Boolean(row.fairway_hit),
-    inSand: Boolean(row.in_sand),
-    penalties: Number(row.penalties),
-    netDoubleBogeyAdjusted: Number(row.net_double_bogey_adjusted),
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
-  }));
+  const holeScores = (holeScoresResult.rows as RoundHoleScoreRow[]).map(mapRoundHoleScoreRow);
 
   sendJson(res, 200, {
     round: {
@@ -1465,6 +1638,88 @@ export async function handleGetRound(req: http.IncomingMessage, res: http.Server
     },
     holeScores,
   });
+}
+
+export async function handleExportRoundDetails(req: http.IncomingMessage, res: http.ServerResponse, roundId: string): Promise<void> {
+  const authResult = verifyAndAuthorize(req, { requiredRoles: ['admin', 'player'] });
+  if (!authResult.success || !authResult.auth) {
+    sendError(res, authResult.statusCode || 401, authResult.errorCode || 'unauthorized', authResult.errorMessage || 'Unauthorized');
+    return;
+  }
+
+  const roundResult = await dbPool.query(
+    `SELECT r.id, r.player_id, p.first_name AS player_first_name, p.last_name AS player_last_name, r.tee_configuration_id, r.played_at, r.playing_handicap,
+            r.status, r.rejection_reason,
+            gross_score, adjusted_gross_score, score_differential, pcc,
+            total_putts, total_gir, total_fairways_hit, total_penalties,
+            is_tournament, is_9_hole, r.created_at, r.updated_at
+     FROM rounds r
+     INNER JOIN players p ON p.id = r.player_id
+     WHERE r.id = $1 AND r.deleted_at IS NULL
+     LIMIT 1`,
+    [roundId],
+  );
+
+  if (Number(roundResult.rowCount || 0) === 0) {
+    sendError(res, 404, 'not_found', 'Round not found');
+    return;
+  }
+
+  const round = roundResult.rows[0] as RoundDetailRow;
+
+  if (authResult.auth.role === 'player') {
+    const linkedPlayerId = await getLinkedPlayerIdForUser(authResult.auth.userId);
+    if (!linkedPlayerId) {
+      sendError(res, 403, 'forbidden', 'Player user is not linked to a player profile');
+      return;
+    }
+
+    if (round.player_id !== linkedPlayerId) {
+      sendError(res, 403, 'forbidden', 'Players can only access their own rounds');
+      return;
+    }
+  }
+
+  const teeConfigurationResult = await dbPool.query(
+    `SELECT tc.id,
+            tc.course_id,
+            c.name AS course_name,
+            tc.name,
+            tc.tee_colour,
+            tc.hole_count,
+            tc.course_rating,
+            tc.slope_rating
+     FROM tee_configurations tc
+     INNER JOIN courses c ON c.id = tc.course_id
+     WHERE tc.id = $1 AND c.deleted_at IS NULL
+     LIMIT 1`,
+    [round.tee_configuration_id],
+  );
+
+  if (Number(teeConfigurationResult.rowCount || 0) === 0) {
+    sendError(res, 404, 'not_found', 'Tee configuration not found');
+    return;
+  }
+
+  const teeConfiguration = teeConfigurationResult.rows[0] as TeeConfigurationMetadataRow;
+
+  const holeScoresResult = await dbPool.query(
+    `SELECT id, round_id, hole_number, strokes, putts, gir, fairway_hit, in_sand, penalties, net_double_bogey_adjusted, created_at, updated_at
+     FROM hole_scores
+     WHERE round_id = $1
+     ORDER BY hole_number ASC`,
+    [roundId],
+  );
+
+  const holeScores = holeScoresResult.rows as RoundHoleScoreRow[];
+  const csv = buildRoundDetailsCsv(round, teeConfiguration, holeScores);
+
+  res.writeHead(200, {
+    'content-type': 'text/csv; charset=utf-8',
+    'content-disposition': `attachment; filename="round-details-${round.id}.csv"`,
+    'cache-control': 'no-store',
+  });
+  res.end(csv);
 }
 
 export async function handleDeleteRound(req: http.IncomingMessage, res: http.ServerResponse, roundId: string): Promise<void> {

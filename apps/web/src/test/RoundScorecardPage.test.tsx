@@ -81,6 +81,38 @@ function renderPage() {
 }
 
 describe('RoundScorecardPage', () => {
+  it('downloads round details CSV from header action', async () => {
+    vi.spyOn(roundsApi, 'get').mockResolvedValue({ data: roundResponse } as never);
+    const downloadSpy = vi.spyOn(roundsApi, 'downloadRoundDetailsCsv').mockResolvedValue({
+      blob: new Blob(['round_id,player_id\nround-1,player-1\n'], { type: 'text/csv' }),
+      filename: 'round-details-round-1.csv',
+    });
+
+    const createObjectURLSpy = vi.fn(() => 'blob:round-download');
+    const revokeObjectURLSpy = vi.fn();
+    Object.defineProperty(window.URL, 'createObjectURL', {
+      writable: true,
+      value: createObjectURLSpy,
+    });
+    Object.defineProperty(window.URL, 'revokeObjectURL', {
+      writable: true,
+      value: revokeObjectURLSpy,
+    });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    renderPage();
+
+    expect(await screen.findByRole('heading', { name: 'John Smith - 2026-05-26' })).toBeInTheDocument();
+    screen.getByRole('button', { name: 'Download CSV' }).click();
+
+    await waitFor(() => {
+      expect(downloadSpy).toHaveBeenCalledWith('round-1');
+      expect(createObjectURLSpy).toHaveBeenCalledTimes(1);
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+      expect(revokeObjectURLSpy).toHaveBeenCalledWith('blob:round-download');
+    });
+  });
+
   it('renders round details, totals, tee metadata and the hole grid', async () => {
     vi.spyOn(roundsApi, 'get').mockResolvedValue({ data: roundResponse } as never);
 

@@ -1,5 +1,25 @@
 import { api } from './client';
 
+function parseDownloadFilename(contentDisposition: string | undefined, fallback: string): string {
+  if (!contentDisposition) return fallback;
+
+  const utf8Match = contentDisposition.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1]);
+    } catch {
+      return utf8Match[1];
+    }
+  }
+
+  const asciiMatch = contentDisposition.match(/filename="?([^";]+)"?/i);
+  if (asciiMatch?.[1]) {
+    return asciiMatch[1];
+  }
+
+  return fallback;
+}
+
 export interface TeeConfiguration {
   id: string;
   course_id: string;
@@ -259,4 +279,13 @@ export const coursesApi = {
     api.delete<DeleteTeeConfigurationResponse>(`/configurations/${configId}`),
   updateConfigurationHoles: (configId: string, holes: TeeHoleUpdatePayload[]) =>
     api.patch<{ holes: Hole[] }>(`/configurations/${configId}`, { holes }),
+  downloadConfigurationCsv: async (courseId: string) => {
+    const response = await api.get<Blob>(`/courses/${courseId}/export`, { responseType: 'blob' });
+    const fallback = `course-config-${courseId}.csv`;
+    const filename = parseDownloadFilename(response.headers['content-disposition'], fallback);
+    return {
+      blob: response.data,
+      filename,
+    };
+  },
 };

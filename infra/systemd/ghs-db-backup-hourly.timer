@@ -7,7 +7,6 @@ After=network-online.target
 # Run every hour, starting 5 minutes after boot
 OnBootSec=5min
 OnUnitActiveSec=1h
-OnCalendar=
 Persistent=true
 AccuracySec=1min
 

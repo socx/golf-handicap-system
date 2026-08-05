@@ -6,6 +6,7 @@ Wants=ghs-db-restore-test.timer
 [Service]
 Type=oneshot
 User=root
+EnvironmentFile=/opt/apps/ghs/.env.production
 Environment="DB_NAME=ghs_db"
 Environment="DB_USER=ghs_db_super_user"
 Environment="DB_HOST=127.0.0.1"

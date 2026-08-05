@@ -4,7 +4,7 @@ import { handleApiError } from '../api/client';
 import { roundsApi, type RoundDetailResponse } from '../api/rounds';
 import { Button } from '../components/ui/Button';
 import { Icon } from '../components/ui/Icon';
-import { ArrowLeft, Pencil } from '../components/ui/icons';
+import { ArrowLeft, Pencil, Download } from '../components/ui/icons';
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from '../components/ui/Table';
 import { SkeletonTable } from '../components/ui/Skeleton';
 import { useAuth } from '../hooks/useAuth';
@@ -29,6 +29,7 @@ const RoundScorecardPage: React.FC = () => {
   const { user } = useAuth();
   const [data, setData] = useState<RoundDetailResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [isDownloadingCsv, setIsDownloadingCsv] = useState(false);
 
   useEffect(() => {
     if (!roundId) return;
@@ -121,6 +122,25 @@ const RoundScorecardPage: React.FC = () => {
     user?.role === 'admin'
     || (user?.role === 'player' && user.player_id === round.playerId);
 
+  const handleDownloadRoundDetailsCsv = async () => {
+    try {
+      setIsDownloadingCsv(true);
+      const { blob, filename } = await roundsApi.downloadRoundDetailsCsv(round.id);
+      const downloadUrl = window.URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = downloadUrl;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.URL.revokeObjectURL(downloadUrl);
+    } catch (err) {
+      setError(handleApiError(err));
+    } finally {
+      setIsDownloadingCsv(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4">
@@ -132,6 +152,14 @@ const RoundScorecardPage: React.FC = () => {
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Played at {teeConfiguration.courseName}</p>
         </div>
         <div className="flex gap-2">
+          <Button
+            variant="secondary"
+            onClick={() => void handleDownloadRoundDetailsCsv()}
+            disabled={isDownloadingCsv}
+          >
+            <Icon icon={Download} size="sm" />
+            Download CSV
+          </Button>
           {canEditRound && (
             <Button variant="secondary" onClick={() => navigate(`/rounds/${round.id}/edit`)}>
               <Icon icon={Pencil} size="sm" />
