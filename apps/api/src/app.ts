@@ -31,7 +31,7 @@ import { handleStartImpersonation, handleStopImpersonation } from './routes/admi
 import { handleGetSystemHealth } from './routes/admin/systemHealth';
 import { handleGetImportJob, handleListImportJobs } from './routes/admin/importJobs';
 import { handleCreatePlayer, handleDeletePlayer, handleExportPlayers, handleGetPlayer, handleImportPlayers, handleLinkPlayerUser, handleListPlayers, handleUpdatePlayer } from './routes/players';
-import { handleCreateCourse, handleListCourses, handleGetCourse, handleUpdateCourse, handleDeleteCourse, handleCreateTeeConfiguration, handleUpdateTeeConfiguration, handleDeleteTeeConfiguration } from './routes/courses';
+import { handleCreateCourse, handleListCourses, handleGetCourse, handleExportCourseConfiguration, handleUpdateCourse, handleDeleteCourse, handleCreateTeeConfiguration, handleUpdateTeeConfiguration, handleDeleteTeeConfiguration } from './routes/courses';
 import { handleCreateRound, handleDeleteRound, handleGetRound, handleListRounds, handleApproveRound, handleRejectRound, handleUpdateRound, handleImportRounds } from './routes/rounds';
 import { handleCalculateHandicap, handleGetHandicapEligibility, handleGetHandicapHistory, handleCreateHandicapOverride, handleListHandicapOverrides } from './routes/handicap';
 import { handleGetDashboardSummary } from './routes/dashboard';
@@ -78,6 +78,12 @@ function parseCourseRoute(path: string): { courseId: string; action?: string } |
     return { courseId: String(deleteIdsMatch[1] || '') };
   }
   return null;
+}
+
+function parseCourseExportRoute(path: string): { courseId: string } | null {
+  const match = path.match(/^\/(?:api\/)?courses\/([0-9a-fA-F-]+)\/export$/);
+  if (!match) return null;
+  return { courseId: String(match[1] || '') };
 }
 
 function parseTeeConfigurationRoute(path: string): { configId: string; action?: 'holes' } | null {
@@ -423,6 +429,12 @@ export async function dispatchRequest(req: http.IncomingMessage, res: http.Serve
 
     if (method === 'GET' && (pathname === '/api/courses' || pathname === '/courses')) {
       await handleListCourses(req, res, requestUrl);
+      return;
+    }
+
+    const courseExportRoute = parseCourseExportRoute(pathname);
+    if (courseExportRoute && method === 'GET') {
+      await handleExportCourseConfiguration(req, res, courseExportRoute.courseId);
       return;
     }
 

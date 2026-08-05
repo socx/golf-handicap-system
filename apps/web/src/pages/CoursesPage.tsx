@@ -4,7 +4,7 @@ import { coursesApi, type Course } from '../api/courses';
 import { Input } from '../components/ui/Input';
 import { Button } from '../components/ui/Button';
 import { Icon } from '../components/ui/Icon';
-import { Flag, Plus, Eye } from '../components/ui/icons';
+import { Flag, Plus, Eye, Download } from '../components/ui/icons';
 import { Table, TableHead, TableBody, TableRow, TableHeaderCell, TableCell } from '../components/ui/Table';
 import { Pagination } from '../components/ui/Pagination';
 import { SkeletonTable } from '../components/ui/Skeleton';
@@ -26,6 +26,7 @@ export const CoursesPage: React.FC = () => {
     total: 0,
     pages: 1,
   });
+  const [downloadingCourseId, setDownloadingCourseId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -76,6 +77,26 @@ export const CoursesPage: React.FC = () => {
   const handlePageChange = (nextPage: number) => {
     setPage(nextPage);
     setCourses(null);
+  };
+
+  const handleDownloadCourseConfigCsv = async (courseId: string) => {
+    try {
+      setDownloadingCourseId(courseId);
+      const { blob, filename } = await coursesApi.downloadConfigurationCsv(courseId);
+      const downloadUrl = window.URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = downloadUrl;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.URL.revokeObjectURL(downloadUrl);
+    } catch (err) {
+      console.error('Failed to download course configuration CSV:', err);
+      setError(err instanceof Error ? err.message : 'Failed to download course configuration CSV');
+    } finally {
+      setDownloadingCourseId(null);
+    }
   };
 
   return (
@@ -143,16 +164,28 @@ export const CoursesPage: React.FC = () => {
                   <TableCell>{course.country}</TableCell>
                   <TableCell>{course.phone || '—'}</TableCell>
                   <TableCell>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => handleCourseClick(course.id)}
-                      disabled={loading}
-                      title="View course"
-                      aria-label="View course"
-                    >
-                      <Icon icon={Eye} size="sm" />
-                    </Button>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => void handleDownloadCourseConfigCsv(course.id)}
+                        disabled={loading || downloadingCourseId === course.id}
+                        title="Download course configuration CSV"
+                        aria-label="Download course configuration CSV"
+                      >
+                        <Icon icon={Download} size="sm" />
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => handleCourseClick(course.id)}
+                        disabled={loading}
+                        title="View course"
+                        aria-label="View course"
+                      >
+                        <Icon icon={Eye} size="sm" />
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}

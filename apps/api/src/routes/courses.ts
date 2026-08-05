@@ -60,6 +60,113 @@ function normalizeCountry(value: unknown): string | null {
   return null;
 }
 
+function escapeCsvCell(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  const raw = String(value);
+  if (/[",\n\r]/.test(raw)) {
+    return `"${raw.replace(/"/g, '""')}"`;
+  }
+  return raw;
+}
+
+function sanitizeFilenameSegment(value: string): string {
+  const normalized = value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return normalized || 'course';
+}
+
+function buildCourseConfigurationCsv(course: Record<string, unknown>, teeConfigurations: Record<string, unknown>[], holesByConfigId: Map<string, Record<string, unknown>[]>): string {
+  const columns = [
+    'course_id',
+    'course_name',
+    'course_city',
+    'course_country',
+    'configuration_id',
+    'configuration_name',
+    'tee_colour',
+    'hole_count',
+    'course_rating',
+    'slope_rating',
+    'hole_number',
+    'distance_yards',
+    'par',
+    'stroke_index',
+  ];
+
+  const lines = [columns.join(',')];
+
+  if (teeConfigurations.length === 0) {
+    const values = [
+      course.id,
+      course.name,
+      course.city,
+      course.country,
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+    ].map(escapeCsvCell);
+    lines.push(values.join(','));
+    return `${lines.join('\n')}\n`;
+  }
+
+  for (const config of teeConfigurations) {
+    const configId = String(config.id || '');
+    const holes = holesByConfigId.get(configId) || [];
+
+    if (holes.length === 0) {
+      const values = [
+        course.id,
+        course.name,
+        course.city,
+        course.country,
+        config.id,
+        config.name,
+        config.tee_colour,
+        config.hole_count,
+        config.course_rating,
+        config.slope_rating,
+        '',
+        '',
+        '',
+        '',
+      ].map(escapeCsvCell);
+      lines.push(values.join(','));
+      continue;
+    }
+
+    for (const hole of holes) {
+      const values = [
+        course.id,
+        course.name,
+        course.city,
+        course.country,
+        config.id,
+        config.name,
+        config.tee_colour,
+        config.hole_count,
+        config.course_rating,
+        config.slope_rating,
+        hole.hole_number,
+        hole.distance_yards,
+        hole.par,
+        hole.stroke_index,
+      ].map(escapeCsvCell);
+      lines.push(values.join(','));
+    }
+  }
+
+  return `${lines.join('\n')}\n`;
+}
+
 export async function handleCreateCourse(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
   try {
     const authResult = verifyAndAuthorize(req, { requiredRoles: ['admin'] });
@@ -178,6 +285,72 @@ export async function handleGetCourse(_req: http.IncomingMessage, res: http.Serv
     sendJson(res, 200, { id: course.id, name: course.name, address: course.address, city: course.city, country: course.country, phone: course.phone, email: course.email, website: course.website, teeConfigurations, createdAt: course.created_at, updatedAt: course.updated_at });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to get course';
+    sendError(res, 500, 'internal_error', message);
+  }
+}
+
+export async function handleExportCourseConfiguration(
+  _req: http.IncomingMessage,
+  res: http.ServerResponse,
+  courseId: string,
+): Promise<void> {
+  try {
+    const courseResult = await dbPool.query(
+      `SELECT id, name, city, country
+       FROM courses
+       WHERE id = $1 AND deleted_at IS NULL`,
+      [courseId],
+    );
+
+    if (courseResult.rows.length === 0) {
+      sendError(res, 404, 'not_found', 'Course not found');
+      return;
+    }
+
+    const course = courseResult.rows[0] as Record<string, unknown>;
+    const configResult = await dbPool.query(
+      `SELECT id, course_id, name, tee_colour, hole_count, course_rating, slope_rating
+       FROM tee_configurations
+       WHERE course_id = $1 AND deleted_at IS NULL
+       ORDER BY created_at ASC`,
+      [courseId],
+    );
+
+    const teeConfigurations = configResult.rows as Record<string, unknown>[];
+    const configIds = teeConfigurations.map((config) => String(config.id || ''));
+    const holesByConfigId = new Map<string, Record<string, unknown>[]>();
+
+    if (configIds.length > 0) {
+      const holesResult = await dbPool.query(
+        `SELECT tee_configuration_id, hole_number, distance_yards, par, stroke_index
+         FROM holes
+         WHERE tee_configuration_id = ANY($1::uuid[])
+         ORDER BY tee_configuration_id ASC, hole_number ASC`,
+        [configIds],
+      );
+
+      for (const row of holesResult.rows as Record<string, unknown>[]) {
+        const key = String(row.tee_configuration_id || '');
+        const existing = holesByConfigId.get(key);
+        if (existing) {
+          existing.push(row);
+        } else {
+          holesByConfigId.set(key, [row]);
+        }
+      }
+    }
+
+    const csv = buildCourseConfigurationCsv(course, teeConfigurations, holesByConfigId);
+    const filename = `course-config-${sanitizeFilenameSegment(String(course.name || 'course'))}-${course.id}.csv`;
+
+    res.writeHead(200, {
+      'content-type': 'text/csv; charset=utf-8',
+      'content-disposition': `attachment; filename="${filename}"`,
+      'cache-control': 'no-store',
+    });
+    res.end(csv);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to export course configuration';
     sendError(res, 500, 'internal_error', message);
   }
 }

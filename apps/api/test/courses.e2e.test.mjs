@@ -55,6 +55,21 @@ async function requestJson(path, { method = 'GET', token, body } = {}) {
   return { status: response.status, json };
 }
 
+async function requestText(path, { method = 'GET', token } = {}) {
+  const headers = {};
+  if (token) {
+    headers.authorization = `Bearer ${token}`;
+  }
+
+  const response = await fetch(`${BASE_URL}${path}`, {
+    method,
+    headers,
+  });
+
+  const text = await response.text();
+  return { status: response.status, text, headers: response.headers };
+}
+
 async function waitForHealth(maxAttempts = 40, delayMs = 250) {
   for (let i = 0; i < maxAttempts; i += 1) {
     try {
@@ -392,4 +407,51 @@ test('courses flow 5: course creation is admin-only', async () => {
 
   assert.equal(createResp.status, 403, JSON.stringify(createResp.json));
   assert.equal(createResp.json.error.code, 'forbidden');
+});
+
+test('courses flow 6: export course configuration as csv', async () => {
+  const token = buildAdminToken();
+  const suffix = Date.now();
+
+  const createCourseResp = await requestJson('/api/courses', {
+    method: 'POST',
+    token,
+    body: {
+      name: `E2E Export ${suffix}`,
+      city: 'Export City',
+      country: 'GB',
+    },
+  });
+
+  assert.equal(createCourseResp.status, 201, JSON.stringify(createCourseResp.json));
+  const courseId = createCourseResp.json.id;
+
+  try {
+    const createConfigResp = await requestJson(`/api/courses/${courseId}/configurations`, {
+      method: 'POST',
+      token,
+      body: {
+        name: 'Competition Tees',
+        teeColour: 'Blue',
+        holes: buildNineHoles(),
+      },
+    });
+
+    assert.equal(createConfigResp.status, 201, JSON.stringify(createConfigResp.json));
+
+    const exportResp = await requestText(`/api/courses/${courseId}/export`);
+    assert.equal(exportResp.status, 200, exportResp.text);
+    assert.equal((exportResp.headers.get('content-type') || '').startsWith('text/csv'), true);
+
+    const disposition = exportResp.headers.get('content-disposition') || '';
+    assert.equal(disposition.includes('attachment; filename="course-config-'), true);
+    assert.equal(disposition.includes(courseId), true);
+
+    assert.equal(exportResp.text.includes('course_id,course_name,course_city,course_country,configuration_id,configuration_name,tee_colour,hole_count,course_rating,slope_rating,hole_number,distance_yards,par,stroke_index'), true);
+    assert.equal(exportResp.text.includes(courseId), true);
+    assert.equal(exportResp.text.includes('Competition Tees'), true);
+    assert.equal(exportResp.text.includes(',1,300,5,1'), true);
+  } finally {
+    await cleanupCourse(courseId, token);
+  }
 });

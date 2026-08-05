@@ -209,4 +209,31 @@ describe('tee configuration API helpers', () => {
 
     expect(deleteSpy).toHaveBeenCalledWith('/configurations/cfg-2');
   });
+
+  it('downloads course configuration CSV and reads filename from content-disposition', async () => {
+    const blob = new Blob(['course_id,course_name\ncourse-1,Royal Glen\n'], { type: 'text/csv' });
+    const getSpy = vi.spyOn(api, 'get').mockResolvedValue({
+      data: blob,
+      headers: {
+        'content-disposition': 'attachment; filename="course-config-royal-glen-course-1.csv"',
+      },
+    } as never);
+
+    const result = await coursesApi.downloadConfigurationCsv('course-1');
+
+    expect(getSpy).toHaveBeenCalledWith('/courses/course-1/export', { responseType: 'blob' });
+    expect(result.blob).toBe(blob);
+    expect(result.filename).toBe('course-config-royal-glen-course-1.csv');
+  });
+
+  it('falls back to default filename when content-disposition is missing', async () => {
+    const blob = new Blob(['course_id,course_name\ncourse-1,Royal Glen\n'], { type: 'text/csv' });
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: blob,
+      headers: {},
+    } as never);
+
+    const result = await coursesApi.downloadConfigurationCsv('course-1');
+    expect(result.filename).toBe('course-config-course-1.csv');
+  });
 });

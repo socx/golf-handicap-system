@@ -27,6 +27,63 @@ afterEach(() => {
 });
 
 describe('CoursesPage', () => {
+  it('downloads course configuration CSV from action column button', async () => {
+    vi.spyOn(coursesApi, 'list').mockResolvedValue(
+      makeMockResponse([
+        {
+          id: 'course-1',
+          name: 'Harbour Links',
+          address: '1 Links Road',
+          city: 'Brighton',
+          country: 'GB',
+          phone: '01273 000111',
+          email: 'info@harbourlinks.co.uk',
+          website: 'https://harbourlinks.co.uk',
+          created_at: '2026-05-25T00:00:00.000Z',
+          updated_at: '2026-05-25T00:00:00.000Z',
+          deleted_at: null,
+        },
+      ]) as never,
+    );
+
+    const downloadSpy = vi.spyOn(coursesApi, 'downloadConfigurationCsv').mockResolvedValue({
+      blob: new Blob(['course_id,course_name\ncourse-1,Harbour Links\n'], { type: 'text/csv' }),
+      filename: 'course-config-harbour-links-course-1.csv',
+    });
+
+    const createObjectURLSpy = vi.fn(() => 'blob:download-url');
+    const revokeObjectURLSpy = vi.fn();
+    Object.defineProperty(window.URL, 'createObjectURL', {
+      writable: true,
+      value: createObjectURLSpy,
+    });
+    Object.defineProperty(window.URL, 'revokeObjectURL', {
+      writable: true,
+      value: revokeObjectURLSpy,
+    });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    render(
+      <MemoryRouter initialEntries={['/courses']}>
+        <Routes>
+          <Route path="/courses" element={<CoursesPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText('Harbour Links');
+
+    const downloadButton = screen.getByRole('button', { name: 'Download course configuration CSV' });
+    fireEvent.click(downloadButton);
+
+    await waitFor(() => {
+      expect(downloadSpy).toHaveBeenCalledWith('course-1');
+      expect(createObjectURLSpy).toHaveBeenCalledTimes(1);
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+      expect(revokeObjectURLSpy).toHaveBeenCalledWith('blob:download-url');
+    });
+  });
+
   it('renders paginated courses and navigates to course detail route', async () => {
     const listSpy = vi.spyOn(coursesApi, 'list').mockResolvedValue(
       makeMockResponse(

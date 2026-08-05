@@ -64,6 +64,38 @@ function renderPage(role: 'admin' | 'player' = 'admin') {
 }
 
 describe('CourseDetailPage', () => {
+  it('downloads course configuration CSV from header action button', async () => {
+    vi.spyOn(coursesApi, 'get').mockResolvedValue({ data: baseCourse } as never);
+    const downloadSpy = vi.spyOn(coursesApi, 'downloadConfigurationCsv').mockResolvedValue({
+      blob: new Blob(['course_id,course_name\ncourse-1,Royal Links\n'], { type: 'text/csv' }),
+      filename: 'course-config-royal-links-course-1.csv',
+    });
+
+    const createObjectURLSpy = vi.fn(() => 'blob:detail-download');
+    const revokeObjectURLSpy = vi.fn();
+    Object.defineProperty(window.URL, 'createObjectURL', {
+      writable: true,
+      value: createObjectURLSpy,
+    });
+    Object.defineProperty(window.URL, 'revokeObjectURL', {
+      writable: true,
+      value: revokeObjectURLSpy,
+    });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    renderPage('admin');
+
+    expect(await screen.findByText('Royal Links')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Download course configuration CSV' }));
+
+    await waitFor(() => {
+      expect(downloadSpy).toHaveBeenCalledWith('course-1');
+      expect(createObjectURLSpy).toHaveBeenCalledTimes(1);
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+      expect(revokeObjectURLSpy).toHaveBeenCalledWith('blob:detail-download');
+    });
+  });
+
   it('shows delete action for admin users and removes configuration from the UI after success', async () => {
     vi.spyOn(coursesApi, 'get').mockResolvedValue({ data: baseCourse } as never);
     const deleteSpy = vi.spyOn(coursesApi, 'deleteConfiguration').mockResolvedValue({
